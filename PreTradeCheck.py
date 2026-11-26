@@ -151,12 +151,44 @@ def last_trading_day(d, holidays, include_today=True):
     return n
 
 
+def split_message(text, limit=4000):
+    """Telegram allows 4096 chars per message. Break only between sections (lines starting with '— '),
+    packing as many whole sections as fit; a section that is itself too long is broken between lines."""
+    sections, cur = [], []
+    for line in text.split("\n"):
+        if line.startswith("— ") and cur:
+            sections.append("\n".join(cur))
+            cur = []
+        cur.append(line)
+    if cur:
+        sections.append("\n".join(cur))
+    parts, buf = [], ""
+    for sec in sections:
+        pieces = [sec]
+        if len(sec) > limit:                                   # rare: one huge section -> whole lines
+            pieces, b = [], ""
+            for line in sec.split("\n"):
+                if b and len(b) + 1 + len(line) > limit:
+                    pieces.append(b)
+                    b = ""
+                b = f"{b}\n{line}" if b else line[:limit]
+            pieces.append(b)
+        for pc in pieces:
+            if buf and len(buf) + 1 + len(pc) > limit:
+                parts.append(buf)
+                buf = ""
+            buf = f"{buf}\n{pc}" if buf else pc
+    if buf.strip():
+        parts.append(buf)
+    return [p_.strip("\n") for p_ in parts if p_.strip()]
+
+
 def send_telegram(token, chat_id, text):
-    # Telegram limit is 4096 chars per message
-    for i in range(0, len(text), 4000):
+    # Telegram limit is 4096 chars per message: split between sections, never mid-line
+    for part in split_message(text):
         r = requests.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
-            data={"chat_id": chat_id, "text": text[i:i + 4000]},
+            data={"chat_id": chat_id, "text": part},
             timeout=20,
         )
         if not r.ok:
