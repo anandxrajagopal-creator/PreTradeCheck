@@ -29,7 +29,7 @@ ASIA = [("Nikkei", "^N225", "Asia/Tokyo"), ("Kospi", "^KS11", "Asia/Seoul"),
         ("Hang Seng", "^HSI", "Asia/Hong_Kong"), ("Shanghai", "000001.SS", "Asia/Shanghai"),
         ("Straits Times", "^STI", "Asia/Singapore")]
 EUROPE = [("FTSE 100", "^FTSE"), ("DAX", "^GDAXI"), ("CAC 40", "^FCHI"), ("Euro Stoxx 50", "^STOXX50E")]
-MACRO = [("Brent", "BZ=F", "$"), ("WTI", "CL=F", "$"), ("USD/INR", "INR=X", "₹"),
+MACRO = [("Brent", "BZ=F", "$"), ("Crude WTI", "CL=F", "$"), ("USD/INR", "INR=X", "₹"),
          ("Dollar idx", "DX-Y.NYB", ""), ("US 10Y", "^TNX", "%"), ("Gold", "GC=F", "$"),
          ("US VIX", "^VIX", "")]
 
@@ -79,8 +79,10 @@ def _fmt(val, unit=""):
     return f"{val:,.2f}" if val < 1000 else f"{val:,.0f}"
 
 
-def close_lines(data, items):
-    """Last value vs previous close."""
+def close_lines(data, items, basis=False):
+    """Last value vs previous bar. basis=True adds the weekday of the bar it is compared with
+    (e.g. 'vs Fri'): futures, currencies and the dollar index start a new session on Sunday evening, while
+    the VIX and US indices still show Friday's move - without the tag the two look comparable but are not."""
     lines = []
     for item in items:
         name, t = item[0], item[1]
@@ -90,7 +92,8 @@ def close_lines(data, items):
             lines.append(f"{WARN} {name}: n/a")
             continue
         p = _pct(s.iloc[-1], s.iloc[-2])
-        lines.append(f"{_arrow(p)} {name}: {_fmt(s.iloc[-1], unit)} ({p:+.2f}%)")
+        tag = f" vs {s.index[-2]:%a}" if basis else ""
+        lines.append(f"{_arrow(p)} {name}: {_fmt(s.iloc[-1], unit)} ({p:+.2f}%{tag})")
     return lines
 
 
@@ -197,10 +200,10 @@ def morning_cues(cfg=None, now=None):
         if not data:
             raise RuntimeError("no data from Yahoo")
         out += ["— US MARKETS (overnight close) —"] + close_lines(data, US_INDICES)
-        out += close_lines(data, US_FUTURES)
+        out += close_lines(data, US_FUTURES, basis=True)
         out += ["", "— ASIAN MARKETS —"] + asia_lines(data, now)
         out += ["", "— EUROPEAN MARKETS (prev close) —"] + close_lines(data, EUROPE)
-        out += ["", "— CRUDE · CURRENCY · BONDS —"] + close_lines(data, MACRO)
+        out += ["", "— CRUDE · CURRENCY · BONDS —"] + close_lines(data, MACRO, basis=True)
         if any("n/a" in x for x in out):
             st = WARN
     except Exception as e:
